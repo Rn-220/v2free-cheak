@@ -1,0 +1,55 @@
+name: v2free-checkin
+
+on:
+  schedule:
+    - cron: '0 0 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  checkin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install requests
+      - name: Check in
+        env:
+          EMAIL: ${{ secrets.EMAIL }}
+          PASSWORD: ${{ secrets.PASSWORD }}
+          BASE_URL: ${{ secrets.BASE_URL }}
+        run: |
+          python - <<'PY'
+          import os, requests
+          base = (os.environ.get("BASE_URL") or "https://v2free.net").rstrip("/")
+          email = os.environ["EMAIL"]
+          password = os.environ["PASSWORD"]
+          ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+          s = requests.Session()
+          s.headers.update({"User-Agent": ua})
+          s.get(base, timeout=30)
+          r = s.post(base + "/auth/login",
+                     data={"email": email, "passwd": password, "code": ""},
+                     headers={"Referer": base + "/auth/login"}, timeout=30)
+          print("login:", r.status_code, r.text[:300])
+          r = s.post(base + "/user/checkin",
+                     headers={"Referer": base + "/user"}, timeout=30)
+          print("checkin:", r.status_code, r.text[:500])
+          try:
+              print("msg:", r.json().get("msg"))
+          except Exception:
+              pass
+          PY
+      - name: Keep repo active
+        if: always()
+        run: |
+          date -u +"%Y-%m-%dT%H:%M:%SZ" > last-run.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add last-run.txt
+          git commit -m "keepalive" || true
+          git push || true
